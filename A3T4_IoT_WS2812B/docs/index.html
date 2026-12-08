@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111418">
+<title>A3T4 · Control de tira WS2812B</title>
+<!--
+  A3T4 - Práctica IoT · Erick Alberto Lugo García
+  Página para el celular: publica los comandos B, I, L, R y S en el broker
+  MQTT público de HiveMQ (WebSocket seguro, puerto 8884). El ESP32 está
+  suscrito al mismo tópico y responde con su estado.
+-->
+<style>
+  :root { --fondo:#111418; --panel:#1b2027; --borde:#2a313b; --texto:#e8edf2; --tenue:#8a96a3;
+          --ok:#2ecc71; --mal:#e74c3c; --ambar:#ffa31a; --rojo:#ff3b30; --blanco:#f5f7fa; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--fondo); color:var(--texto);
+         padding:env(safe-area-inset-top) 16px 24px; }
+  main { max-width:480px; margin:0 auto; }
+  header { padding:18px 0 6px; }
+  h1 { font-size:20px; margin:0 0 2px; }
+  .sub { color:var(--tenue); font-size:13px; }
+  .estados { display:flex; gap:8px; margin:14px 0; flex-wrap:wrap; }
+  .pill { display:flex; align-items:center; gap:6px; background:var(--panel); border:1px solid var(--borde);
+          border-radius:999px; padding:6px 12px; font-size:13px; }
+  .punto { width:9px; height:9px; border-radius:50%; background:var(--mal); }
+  .punto.ok { background:var(--ok); }
+  .modo { background:var(--panel); border:1px solid var(--borde); border-radius:16px; padding:14px 16px; margin-bottom:16px; }
+  .modo .et { color:var(--tenue); font-size:12px; text-transform:uppercase; letter-spacing:.08em; }
+  .modo .val { font-size:26px; font-weight:700; margin-top:4px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  button.cmd { display:flex; flex-direction:column; justify-content:flex-start; border:1px solid var(--borde); background:var(--panel); color:var(--texto); border-radius:16px;
+               padding:16px 12px; text-align:left; font:inherit; cursor:pointer; min-height:92px;
+               transition:transform .08s, border-color .15s, background .15s; }
+  button.cmd:active { transform:scale(.97); }
+  button.cmd .letra { font-size:28px; font-weight:800; line-height:1; }
+  button.cmd .nom { font-size:15px; font-weight:600; margin-top:6px; }
+  button.cmd .desc { font-size:12px; color:var(--tenue); margin-top:3px; }
+  button.cmd.activo { border-width:2px; }
+  #B .letra { color:var(--blanco); }  #B.activo { border-color:var(--blanco); background:#2a2f36; }
+  #I .letra { color:var(--ambar); }   #I.activo { border-color:var(--ambar); background:#33280f; }
+  #L .letra, #R .letra { color:var(--ambar); }
+  #L.activo, #R.activo { border-color:var(--ambar); background:#33280f; }
+  #S { grid-column:1 / -1; min-height:80px; }
+  #S .letra { color:var(--rojo); }    #S.activo { border-color:var(--rojo); background:#3a1512; }
+  button.cmd:disabled { opacity:.45; cursor:not-allowed; }
+  .nota { color:var(--tenue); font-size:12px; margin:12px 2px; }
+  details { margin-top:16px; background:var(--panel); border:1px solid var(--borde); border-radius:12px; padding:10px 14px; }
+  summary { cursor:pointer; font-size:14px; }
+  label { display:block; font-size:12px; color:var(--tenue); margin-top:10px; }
+  input { width:100%; background:#0d1014; color:var(--texto); border:1px solid var(--borde); border-radius:8px; padding:8px; font:inherit; font-size:13px; }
+  .fila { display:flex; gap:8px; margin-top:10px; }
+  .fila button { flex:1; background:#26303a; color:var(--texto); border:1px solid var(--borde); border-radius:8px; padding:8px; font:inherit; }
+  #log { margin-top:16px; background:#0d1014; border:1px solid var(--borde); border-radius:12px; padding:10px; height:150px; overflow:auto;
+         font:12px ui-monospace,Menlo,Consolas,monospace; color:#b9c4cf; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Control de tira WS2812B</h1>
+    <div class="sub">A3T4 · ESP32 + MQTT (HiveMQ) · Erick Alberto Lugo García</div>
+  </header>
+
+  <div class="estados">
+    <div class="pill"><span class="punto" id="pBroker"></span><span id="tBroker">Nube: conectando…</span></div>
+    <div class="pill"><span class="punto" id="pEsp"></span><span id="tEsp">ESP32: sin datos</span></div>
+  </div>
+
+  <div class="modo">
+    <div class="et">Estado actual de la tira</div>
+    <div class="val" id="modo">—</div>
+  </div>
+
+  <div class="grid">
+    <button class="cmd" id="B" data-cmd="B"><div class="letra">B</div><div class="nom">Reversa</div><div class="desc">Extremos parpadean en blanco</div></button>
+    <button class="cmd" id="I" data-cmd="I"><div class="letra">I</div><div class="nom">Intermitentes</div><div class="desc">Extremos parpadean en ámbar</div></button>
+    <button class="cmd" id="L" data-cmd="L"><div class="letra">L ←</div><div class="nom">Izquierda</div><div class="desc">Dos LEDs hacia la izquierda</div></button>
+    <button class="cmd" id="R" data-cmd="R"><div class="letra">R →</div><div class="nom">Derecha</div><div class="desc">Dos LEDs hacia la derecha</div></button>
+    <button class="cmd" id="S" data-cmd="S"><div class="letra">S</div><div class="nom">Alto</div><div class="desc">Primeros y últimos 15 LEDs en rojo</div></button>
+  </div>
+  <p class="nota">Presiona otra vez el comando activo para desactivarlo y volver a la animación RGB.</p>
+
+  <details>
+    <summary>Configuración de la nube</summary>
+    <label for="url">Broker (WebSocket seguro)</label>
+    <input id="url" autocomplete="off" spellcheck="false">
+    <label for="base">Tópico base</label>
+    <input id="base" autocomplete="off" spellcheck="false">
+    <div class="fila"><button id="guardar">Guardar y reconectar</button><button id="restaurar">Valores por defecto</button></div>
+  </details>
+
+  <div id="log"></div>
+</main>
+
+<script src="mqtt.min.js"></script>
+<script>
+  // ---- Configuración (igual que include/config.h del ESP32) ----
+  const DEFECTO = { url: "wss://broker.hivemq.com:8884/mqtt", base: "itnl/22481482/a3t4" };
+  function leerConf() {
+    try { return Object.assign({}, DEFECTO, JSON.parse(localStorage.getItem("a3t4") || "{}")); }
+    catch (e) { return Object.assign({}, DEFECTO); }
+  }
+  let conf = leerConf();
+  let cliente = null;
+
+  const $ = (id) => document.getElementById(id);
+  const botones = [...document.querySelectorAll("button.cmd")];
+
+  function log(texto) {
+    const hora = new Date().toLocaleTimeString("es-MX", { hour12: false });
+    const linea = document.createElement("div");
+    linea.textContent = `${hora}  ${texto}`;
+    $("log").prepend(linea);
+  }
+
+  function marcarBroker(ok, texto) {
+    $("pBroker").classList.toggle("ok", ok);
+    $("tBroker").textContent = texto;
+    botones.forEach((b) => (b.disabled = !ok));
+  }
+
+  function mostrarModo(letra, nombre) {
+    $("modo").textContent = letra === "-" ? `${nombre} (por defecto)` : `${letra} · ${nombre}`;
+    botones.forEach((b) => b.classList.toggle("activo", b.dataset.cmd === letra));
+  }
+
+  function conectar() {
+    if (cliente) cliente.end(true);
+    const t = { cmd: conf.base + "/cmd", estado: conf.base + "/estado", online: conf.base + "/online" };
+    marcarBroker(false, "Nube: conectando…");
+    cliente = mqtt.connect(conf.url, {
+      clientId: "a3t4-web-" + Math.random().toString(16).slice(2, 8),
+      clean: true, reconnectPeriod: 3000, connectTimeout: 10000,
+    });
+
+    cliente.on("connect", () => {
+      marcarBroker(true, "Nube: conectada");
+      log("Conectado a " + conf.url);
+      cliente.subscribe([t.estado, t.online]);
+    });
+    cliente.on("reconnect", () => marcarBroker(false, "Nube: reconectando…"));
+    cliente.on("offline", () => marcarBroker(false, "Nube: sin conexión"));
+    cliente.on("error", (e) => log("Error: " + e.message));
+
+    cliente.on("message", (topico, datos) => {
+      const texto = datos.toString();
+      if (topico === t.online) {
+        const enLinea = texto === "1";
+        $("pEsp").classList.toggle("ok", enLinea);
+        $("tEsp").textContent = enLinea ? "ESP32: en línea" : "ESP32: fuera de línea";
+      } else if (topico === t.estado) {
+        try { const e = JSON.parse(texto); mostrarModo(e.modo, e.nombre); log("Estado: " + e.nombre); }
+        catch (err) { log("Estado no válido: " + texto); }
+      }
+    });
+
+    botones.forEach((b) => {
+      b.onclick = () => {
+        cliente.publish(t.cmd, b.dataset.cmd);
+        log("Enviado: " + b.dataset.cmd);
+        if (navigator.vibrate) navigator.vibrate(30);
+      };
+    });
+  }
+
+  $("url").value = conf.url;
+  $("base").value = conf.base;
+  $("guardar").onclick = () => {
+    conf = { url: $("url").value.trim(), base: $("base").value.trim().replace(/\/+$/, "") };
+    try { localStorage.setItem("a3t4", JSON.stringify(conf)); } catch (e) {}
+    conectar();
+  };
+  $("restaurar").onclick = () => {
+    try { localStorage.removeItem("a3t4"); } catch (e) {}
+    conf = Object.assign({}, DEFECTO);
+    $("url").value = conf.url; $("base").value = conf.base;
+    conectar();
+  };
+
+  marcarBroker(false, "Nube: conectando…");
+  conectar();
+</script>
+</body>
+</html>

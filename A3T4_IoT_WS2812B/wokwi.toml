@@ -1,0 +1,5 @@
+# Simulación con la extensión Wokwi para VS Code (después de compilar con PlatformIO)
+[wokwi]
+version = 1
+firmware = '.pio/build/esp32dev/firmware.bin'
+elf = '.pio/build/esp32dev/firmware.elf'

@@ -1,0 +1,3 @@
+# Librerías para el simulador wokwi.com
+FastLED
+PubSubClient

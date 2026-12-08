@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "author": "Erick Alberto Lugo García",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-devkit-c-v4",
+      "id": "esp",
+      "top": 120,
+      "left": -20,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-neopixel-matrix",
+      "id": "tira",
+      "top": -40,
+      "left": -330,
+      "attrs": {
+        "rows": "1",
+        "cols": "60"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "esp:TX",
+      "$serialMonitor:RX",
+      "",
+      []
+    ],
+    [
+      "esp:RX",
+      "$serialMonitor:TX",
+      "",
+      []
+    ],
+    [
+      "tira:DIN",
+      "esp:16",
+      "green",
+      []
+    ],
+    [
+      "tira:VCC",
+      "esp:5V",
+      "red",
+      []
+    ],
+    [
+      "tira:GND",
+      "esp:GND.1",
+      "black",
+      []
+    ]
+  ],
+  "dependencies": {}
+}
